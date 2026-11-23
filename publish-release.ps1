@@ -9,7 +9,7 @@ $repo = 'Nouzen244/Stalzone-Tools-Official'
 $asset = 'SZ-Tools.exe'
 $file = Get-Item -LiteralPath $Exe
 $release = Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json
-if ($release.version -notmatch '^\d+\.\d+\.\d+$' -or !$release.signature) {
+if ($release.version -notmatch '^\d+\.\d+\.\d+$' -or $release.sig -notmatch '^[0-9a-f]{128}$') {
     throw 'Expected a signed production release manifest.'
 }
 $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
