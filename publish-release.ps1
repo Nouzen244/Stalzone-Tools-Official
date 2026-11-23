@@ -17,11 +17,15 @@ if ($hash -ne $release.sha256 -or $file.Extension -ne '.exe') {
     throw 'EXE does not match the signed production release manifest.'
 }
 
-$credentials = "protocol=https`nhost=github.com`n`n" | git credential fill
-if ($LASTEXITCODE -ne 0) { throw 'GitHub credential lookup failed.' }
-$secret = $credentials | Where-Object { $_.StartsWith('password=') } | Select-Object -First 1
-if (!$secret) { throw 'Sign in to GitHub with Git Credential Manager.' }
-$headers = @{ Authorization = "Bearer $($secret.Substring(9))"; Accept = 'application/vnd.github+json' }
+$token = $env:GH_TOKEN
+if (!$token) {
+    $credentials = "protocol=https`nhost=github.com`n`n" | git credential fill
+    if ($LASTEXITCODE -ne 0) { throw 'GitHub credential lookup failed.' }
+    $secret = $credentials | Where-Object { $_.StartsWith('password=') } | Select-Object -First 1
+    if (!$secret) { throw 'Sign in to GitHub with Git Credential Manager.' }
+    $token = $secret.Substring(9)
+}
+$headers = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json' }
 $api = "https://api.github.com/repos/$repo/releases"
 $tag = "v$($release.version)"
 

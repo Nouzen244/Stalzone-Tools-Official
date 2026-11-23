@@ -1,0 +1,26 @@
+name: Sync VPS release
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-vps-release
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check and publish the signed VPS release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./sync-release.ps1
