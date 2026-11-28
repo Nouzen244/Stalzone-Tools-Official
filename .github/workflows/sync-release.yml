@@ -23,4 +23,5 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          SZ_RELEASE_ORIGIN: ${{ secrets.SZ_RELEASE_ORIGIN }}
         run: ./sync-release.ps1
