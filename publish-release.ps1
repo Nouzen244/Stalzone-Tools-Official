@@ -9,7 +9,7 @@ $repo = 'Nouzen244/Stalzone-Tools-Official'
 $asset = 'SZ-Tools.exe'
 $file = Get-Item -LiteralPath $Exe
 $release = Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json
-if ($release.version -notmatch '^\d+\.\d+\.\d+$' -or $release.sig -notmatch '^[0-9a-f]{128}$') {
+if ($release.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?\z' -or $release.sig -notmatch '^[0-9a-f]{128}$') {
     throw 'Expected a signed production release manifest.'
 }
 $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -33,7 +33,7 @@ function Get-StableReleases {
     $page = 1
     do {
         $batch = Invoke-RestMethod "${api}?per_page=100&page=$page" -Headers $headers
-        $batch | Where-Object { !$_.draft -and !$_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' }
+        $batch | Where-Object { !$_.draft -and !$_.prerelease -and $_.tag_name -match '^v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?\z' }
         $page++
     } while ($batch.Count -eq 100)
 }

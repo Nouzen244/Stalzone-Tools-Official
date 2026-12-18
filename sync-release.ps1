@@ -3,7 +3,7 @@ $origin = $env:SZ_RELEASE_ORIGIN
 if (!$origin -or $origin -notmatch '^https://[A-Za-z0-9.-]+$') { throw 'Configure the HTTPS release origin before synchronization.' }
 $repo = 'Nouzen244/Stalzone-Tools-Official'
 $release = Invoke-RestMethod "$origin/api/v1/version/latest" -TimeoutSec 25
-if ($release.version -notmatch '^\d+\.\d+\.\d+$' -or $release.sha256 -notmatch '^[0-9a-f]{64}$' -or $release.sig -notmatch '^[0-9a-f]{128}$') {
+if ($release.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?\z' -or $release.sha256 -notmatch '^[0-9a-f]{64}$' -or $release.sig -notmatch '^[0-9a-f]{128}$') {
     throw 'Invalid production release manifest.'
 }
 $tag = "v$($release.version)"
