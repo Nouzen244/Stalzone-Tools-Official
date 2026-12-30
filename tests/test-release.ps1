@@ -188,6 +188,12 @@ console.log(JSON.stringify({key:publicKey.export({type:"spki",format:"der"}).toS
     Assert-Fails { & $sync } 'Withdrawn Windows release'
     $mock.source = $fixtures.stable
     Assert-True ((& $sync) -match 'already synchronized' -and $mock.downloads -eq 0) 'unchanged legacy sync'
+    $mock.source = $fixtures.stable.PSObject.Copy()
+    $mock.source.download_url = 'https://stalzone-tools.online/download/SZ-Tools-1.4.8.1.exe'
+    Assert-True ((& $sync) -match 'already synchronized' -and $mock.downloads -eq 0 -and
+        $mock.writes -eq 3) 'public website distinct from API, identical 1.x asset, no writes'
+    $mock.status = 404
+    Assert-Fails { & $sync } 'Unexpected production EXE URL for download'
     $mock.status = 403
     Assert-Fails { & $sync } 'HTTP 403'
     $mock.status = 200
@@ -197,6 +203,12 @@ console.log(JSON.stringify({key:publicKey.export({type:"spki",format:"der"}).toS
     $mock.latest.assets = @([pscustomobject]@{name='SZ-Tools.exe'; digest='sha256:wrong'})
     Assert-Fails { & $sync } 'Published file differs'
     $mock.latest = $mock.releases[2]
+    $mock.source.download_url += '?redirect=1'
+    Assert-Fails { & $sync } 'Unexpected production EXE URL'
+    $mock.source = $fixtures.patch.PSObject.Copy()
+    $mock.source.download_url = 'https://stalzone-tools.online/download/SZ-Tools-1.4.9.0.exe'
+    Assert-Fails { & $sync } 'Unexpected production EXE URL for download'
+    Assert-True ($mock.downloads -eq 0 -and $mock.writes -eq 3) 'site URL cannot select the download host'
     $mock.source = $fixtures.stable.PSObject.Copy()
     $mock.source.download_url = 'https://other.invalid/file.exe'
     Assert-Fails { & $sync } 'Unexpected production EXE URL'

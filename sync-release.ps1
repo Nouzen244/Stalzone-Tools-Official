@@ -19,7 +19,11 @@ if ($release -isnot [array] -and $release.version -is [string] -and
 Assert-SzManifest $release
 $tag = "v$($release.version)"
 $url = "$origin/download/SZ-Tools-$($release.version).exe"
-if ($release.download_url -isnot [string] -or $release.download_url -cne $url) { throw 'Unexpected production EXE URL.' }
+# The API and the public website can have different hosts. The 1.x signature
+# covers the version and hash only. Accept the canonical site URL for comparison
+# with Latest, but never use the manifest to choose a download host.
+$siteUrl = "https://stalzone-tools.online/download/SZ-Tools-$($release.version).exe"
+if ($release.download_url -isnot [string] -or $release.download_url -cnotin @($url, $siteUrl)) { throw 'Unexpected production EXE URL.' }
 
 $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
 $latest = Invoke-RestMethod "https://api.github.com/repos/$szRepo/releases/latest" -Headers $headers -SkipHttpErrorCheck -StatusCodeVariable status
@@ -35,6 +39,7 @@ if ($status -eq 200 -and $latest.tag_name -eq $tag) {
     Write-Output "$tag is already synchronized."
     return
 }
+if ($release.download_url -cne $url) { throw 'Unexpected production EXE URL for download.' }
 if ($status -eq 200 -and [version]($latest.tag_name.TrimStart('v')) -gt [version]$release.version) {
     Write-Output "Ignoring older VPS version $tag."
     return
