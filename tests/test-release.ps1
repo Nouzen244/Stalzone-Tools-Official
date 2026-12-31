@@ -38,8 +38,20 @@ function Invoke-WebRequest($Uri, $MaximumRedirection, $OutFile, $TimeoutSec) {
     [IO.File]::WriteAllText($OutFile, $mock.payload)
 }
 function Invoke-RestMethod($Uri, $Headers, $Method = 'Get', $TimeoutSec, [switch]$SkipHttpErrorCheck,
-                           $StatusCodeVariable, $ContentType, $Body, $InFile) {
+                           $StatusCodeVariable, $ContentType, $Body, $InFile, $MaximumRedirection) {
     $mock.calls++
+    if ($mock.verify) {
+        if ($Method -cne 'Get' -or $null -eq $MaximumRedirection -or $MaximumRedirection -ne 0 -or $Body -or $InFile) {
+            throw 'Expected a metadata GET without redirects'
+        }
+        if ($mock.outage -gt 0) { $mock.outage--; throw 'Temporary network failure' }
+        if ($Uri -ceq 'https://origin.invalid/api/v1/version/latest' -and !$Headers) { return $mock.source }
+        if ($Uri -ceq 'https://origin.invalid/api/v1/version/installer/latest' -and !$Headers) { return $mock.setup }
+        if ($Headers.Authorization -cne 'Bearer mock') { throw 'Unexpected request headers' }
+        if ($Uri -ceq "$api/latest") { return $mock.latest }
+        if ($Uri -ceq "$api/tags/v2.0.0.0") { return $mock.installer }
+        throw 'Unexpected channel request'
+    }
     if ($Uri -ceq 'https://origin.invalid/api/v1/version/latest' -and !$Headers -and $Method -eq 'Get') {
         return $mock.source
     }
@@ -177,11 +189,62 @@ console.log(JSON.stringify({key:publicKey.export({type:"spki",format:"der"}).toS
         $setupRelease.assets[0].name -ceq 'SZ-Tools-Setup.exe' -and $mock.writes -eq 3 -and
         $mock.latest.tag_name -ceq 'v1.4.8.1') 'tagged setup prerelease keeps 1.4.8.1 Latest'
     Assert-Fails { & $publish -Setup $setup -Manifest $manifest -Publish } 'Only a newer version'
-    $calls = $mock.calls
-    $mock.source = [pscustomobject]@{ version='2.0.0.0'; min_supported_version='1.4.8.1';
+    $mock.source = [pscustomobject]@{ version='2.0.0.0'; min_supported_version='1.4.8';
         notes='Install from stalzone-tools.online'; download_url=''; size=0; sig=''; sha256='' }
-    Assert-True ((& $sync) -match 'Manual installation notice' -and $mock.calls -eq ($calls + 1) -and
-        $mock.downloads -eq 0) 'manual notice does not contact GitHub or download any file'
+    # Use public metadata only for the frozen 1.x asset. The test Setup is freshly signed.
+    $oldLatest = $mock.latest
+    $mock.latest = [pscustomobject]@{tag_name='v1.4.8.1'; draft=$false; prerelease=$false; assets=@(
+        [pscustomobject]@{name='SZ-Tools.exe'; state='uploaded'; size=40058880
+            digest='sha256:73f1f25887a4b431e02f0faeb0be5249432a6c8e23cd4dde3860a2b099d08fe2'
+            browser_download_url="https://github.com/$repo/releases/download/v1.4.8.1/SZ-Tools.exe"}
+    )}
+    $mock.setup = $fixtures.github.PSObject.Copy()
+    $mock.installer = [pscustomobject]@{tag_name='v2.0.0.0'; draft=$false; prerelease=$true; assets=@(
+        [pscustomobject]@{name='SZ-Tools-Setup.exe'; state='uploaded'; size=$mock.setup.size
+            digest="sha256:$($mock.setup.sha256)"; browser_download_url=$mock.setup.download_url}
+    )}
+    $mock.verify = $true
+    $mock.outage = 1
+    $mock.sleeps = 0
+    function Start-Sleep($Seconds) { $mock.sleeps++ }
+    $before = $mock.calls
+    Assert-True ((& $sync) -match 'Manual installation notice verified' -and $mock.calls -eq ($before + 5) -and
+        $mock.sleeps -eq 1) 'read-only workflow retries a temporary network failure'
+    $mock.outage = 3
+    Assert-Fails { & $sync } 'Cannot read 1.x manifest .*attempt 3'
+    Assert-True ($mock.outage -eq 0 -and $mock.sleeps -eq 3) 'bounded retry count'
+    $mock.source.download_url = $fixtures.github.download_url
+    Assert-Fails { & $sync } 'Invalid production release manifest'
+    $mock.source.download_url = ''
+    $mock.source.min_supported_version = '2.0.0.0'
+    Assert-Fails { & $sync } 'text-only'
+    $mock.source.min_supported_version = '1.4.8'
+    $mock.source.version = '2.0.0.1'
+    Assert-Fails { & $sync } 'versions differ'
+    $mock.source.version = '2.0.0.0'
+    $mock.setup.sig = $fixtures.site.sig
+    Assert-Fails { & $sync } 'signature verification'
+    $mock.setup = $fixtures.github
+    $mock.latest.prerelease = $true
+    Assert-Fails { & $sync } 'metadata mismatch for v1'
+    $mock.latest.prerelease = $false
+    $mock.latest.assets += $mock.installer.assets[0]
+    Assert-Fails { & $sync } 'metadata mismatch for v1'
+    $mock.latest.assets = @($mock.latest.assets[0])
+    $mock.installer.prerelease = $false
+    Assert-Fails { & $sync } 'metadata mismatch for v2'
+    $mock.installer.prerelease = $true
+    foreach ($field in 'name','size','digest','state','browser_download_url') {
+        $saved = $mock.installer.assets[0].$field
+        $mock.installer.assets[0].$field = '0'
+        Assert-Fails { & $sync } 'metadata mismatch for v2'
+        $mock.installer.assets[0].$field = $saved
+    }
+    $calls = $mock.calls
+    Assert-True ((& $sync) -match 'Manual installation notice verified' -and $mock.calls -eq ($calls + 4) -and
+        $mock.writes -eq 3 -and $mock.downloads -eq 0) 'four metadata reads, no downloads or release changes'
+    $mock.latest = $oldLatest
+    $mock.verify = $false
     $mock.source.download_url = $fixtures.site.download_url
     Assert-Fails { & $sync } 'Invalid production release manifest'
     $mock.source = $fixtures.withdrawn
